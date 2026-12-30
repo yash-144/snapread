@@ -150,12 +150,12 @@ impl WindowsOcrEngine {
         writer
             .StoreAsync()
             .map_err(winrt_err("store start"))?
-            .join()
+            .get()
             .map_err(winrt_err("store finish"))?;
         writer
             .FlushAsync()
             .map_err(winrt_err("flush start"))?
-            .join()
+            .get()
             .map_err(winrt_err("flush finish"))?;
         // Detach stream so dropping DataWriter doesn't close our InMemoryRandomAccessStream.
         let _ = writer.DetachStream();
@@ -163,12 +163,12 @@ impl WindowsOcrEngine {
 
         let decoder = BitmapDecoder::CreateAsync(&stream)
             .map_err(winrt_err("bitmap decoder start"))?
-            .join()
+            .get()
             .map_err(winrt_err("bitmap decoder finish"))?;
         let raw_bitmap = decoder
             .GetSoftwareBitmapAsync()
             .map_err(winrt_err("software bitmap start"))?
-            .join()
+            .get()
             .map_err(winrt_err("software bitmap finish"))?;
 
         let bitmap = if raw_bitmap
@@ -193,7 +193,7 @@ impl WindowsOcrEngine {
         let result = engine
             .RecognizeAsync(&bitmap)
             .map_err(winrt_err("recognize start"))?
-            .join()
+            .get()
             .map_err(winrt_err("recognize finish"))?;
 
         let ocr_lines = result.Lines().map_err(winrt_err("read lines"))?;
