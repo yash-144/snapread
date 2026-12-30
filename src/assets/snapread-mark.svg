@@ -1,0 +1,28 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  width="24"
+  height="24"
+  fill="none"
+>
+  <style>
+    .sr-frame { stroke: #111614; }
+    .sr-cursor { fill: #0f6a50; }
+    @media (prefers-color-scheme: dark) {
+      .sr-frame { stroke: #edf1ef; }
+      .sr-cursor { fill: #42b891; }
+    }
+  </style>
+  <path
+    class="sr-frame"
+    d="M17.5 11.4V5.75A1.75 1.75 0 0 0 15.75 4H5.25A1.75 1.75 0 0 0 3.5 5.75v8.5A1.75 1.75 0 0 0 5.25 16h6.4"
+    stroke-width="1.65"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-dasharray="2.6 2.3"
+  />
+  <path
+    class="sr-cursor"
+    d="M14.2 12.9l1.35 8.15 2.05-2.55 3.4-.95-6.8-4.65Z"
+  />
+</svg>

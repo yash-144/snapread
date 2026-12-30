@@ -1,11 +1,24 @@
 {
   "name": "snapread",
   "private": true,
-  "version": "0.1.0",
-  "description": "SnapRead is a lightweight desktop tool that turns screen snips into clipboard-ready text.",
+  "version": "0.2.0",
+  "license": "MIT",
+  "description": "Tiny, 100% local, cross-platform structured snip-to-clipboard OCR for developers.",
+  "homepage": "https://github.com/yash-144/snapread",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yash-144/snapread.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yash-144/snapread/issues"
+  },
   "type": "module",
   "scripts": {
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "check:versions": "node scripts/check-version-sync.mjs",
+    "check:js": "node -e \"import('node:fs').then(async fs=>{const {execFileSync}=await import('node:child_process');const p=await import('node:path');for(const d of ['src','scripts']){for(const f of fs.readdirSync(d).sort()){if(/\\.(m?js)$/.test(f)){const fp=p.join(d,f);execFileSync(process.execPath,['--check',fp],{stdio:'inherit'});}}}})\"",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run check:versions && npm run check:js && npm test"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
