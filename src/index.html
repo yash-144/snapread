@@ -1,35 +1,608 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="styles.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SnapRead</title>
-    <script type="module" src="/main.js" defer></script>
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="main.js"></script>
   </head>
 
   <body>
-    <main class="panel">
-      <h1>SnapRead</h1>
-      <p class="subtitle">Press the global shortcut, snip an area, and get text in clipboard.</p>
+    <!-- Single unified brand mark definition (reused everywhere via <use>) -->
+    <svg class="sr-svg-defs" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="snapread-icon" viewBox="0 0 24 24">
+          <path
+            d="M17.5 11.4V5.75A1.75 1.75 0 0 0 15.75 4H5.25A1.75 1.75 0 0 0 3.5 5.75v8.5A1.75 1.75 0 0 0 5.25 16h6.4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.65"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-dasharray="2.6 2.3"
+          />
+          <path
+            class="mark-cursor"
+            d="M14.2 12.9l1.35 8.15 2.05-2.55 3.4-.95-6.8-4.65Z"
+            fill="currentColor"
+          />
+        </symbol>
+      </defs>
+    </svg>
 
-      <section class="block">
-        <div class="row">
-          <span>Shortcut</span>
-          <strong id="shortcut-value">Loading...</strong>
+    <div class="app-shell">
+      <header class="app-header" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region>
+          <svg class="brand-mark" width="18" height="18" aria-hidden="true">
+            <use href="#snapread-icon" />
+          </svg>
+          <h1 class="brand-name">SnapRead</h1>
+          <span
+            id="phase-badge"
+            class="phase-badge"
+            data-phase="idle"
+            aria-hidden="true"
+            hidden
+          >
+            <span class="phase-dot"></span>
+            <span id="phase-badge-label"></span>
+          </span>
         </div>
-        <div class="row">
-          <span>Status</span>
-          <strong id="status">Starting...</strong>
+      </header>
+
+      <div id="global-alert" class="alert-banner" role="alert" hidden>
+        <div class="alert-banner-body">
+          <strong id="global-alert-title" class="alert-banner-title"></strong>
+          <span id="global-alert-text" class="alert-banner-text"></span>
         </div>
-      </section>
+        <button
+          id="global-alert-action"
+          class="btn btn-compact btn-ghost"
+          type="button"
+          hidden
+        ></button>
+      </div>
 
-      <button id="capture-now" type="button">Capture Text Now</button>
+      <nav class="tab-bar" aria-label="Workspace sections" id="main-tab-bar">
+        <div class="tablist" role="tablist" aria-label="SnapRead views">
+          <button
+            id="tab-result"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-result"
+            tabindex="0"
+          >
+            Result
+          </button>
+          <button
+            id="tab-history"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-history"
+            tabindex="-1"
+          >
+            <span>History</span>
+            <span id="history-count-badge" class="count-pill" hidden>0</span>
+          </button>
+          <button
+            id="tab-settings"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-settings"
+            tabindex="-1"
+          >
+            <span>Settings</span>
+            <span
+              id="settings-alert-dot"
+              class="tab-alert-dot"
+              aria-hidden="true"
+              hidden
+            ></span>
+          </button>
+        </div>
+      </nav>
 
-      <section class="block">
-        <label for="last-text">Last OCR Result</label>
-        <textarea id="last-text" rows="10" readonly></textarea>
-      </section>
-    </main>
+      <main class="workspace">
+        <!-- RESULT TAB -->
+        <section
+          id="panel-result"
+          class="tab-panel result-panel"
+          role="tabpanel"
+          aria-labelledby="tab-result"
+        >
+          <div class="capture-bar">
+            <button
+              id="capture-btn"
+              class="btn btn-capture capture-btn"
+              type="button"
+              aria-busy="false"
+            >
+              <span class="capture-btn-lead">
+                <svg
+                  id="capture-btn-icon"
+                  class="icon"
+                  width="15"
+                  height="15"
+                  aria-hidden="true"
+                >
+                  <use href="#snapread-icon" />
+                </svg>
+                <span
+                  id="capture-btn-spinner"
+                  class="spinner"
+                  hidden
+                  aria-hidden="true"
+                ></span>
+                <span id="capture-btn-label">Capture text</span>
+              </span>
+              <span id="capture-btn-shortcut" class="kbd-group" aria-hidden="true"></span>
+            </button>
+
+            <button
+              id="cancel-capture-btn"
+              class="btn btn-secondary cancel-capture-btn"
+              type="button"
+              hidden
+            >
+              Cancel
+            </button>
+          </div>
+
+          <div
+            class="mode-switcher"
+            role="radiogroup"
+            aria-label="Output formatting mode"
+            id="mode-switcher"
+          ></div>
+
+          <div id="result-error-banner" class="inline-error" role="alert" hidden>
+            <div class="inline-error-head">
+              <strong id="result-error-title" class="inline-error-title"></strong>
+              <p id="result-error-message" class="inline-error-message"></p>
+            </div>
+            <div id="result-error-actions" class="inline-error-actions"></div>
+            <div id="result-error-hint-wrap" class="hint-code-row" hidden>
+              <code id="result-error-hint" class="code-snippet"></code>
+              <button
+                id="copy-error-hint-btn"
+                class="btn btn-compact btn-ghost"
+                type="button"
+              >
+                Copy
+              </button>
+            </div>
+            <details id="result-error-details-wrap" class="tech-details" hidden>
+              <summary class="tech-details-summary">Details</summary>
+              <div class="tech-details-body">
+                <pre id="result-error-detail" class="tech-details-pre"></pre>
+                <button
+                  id="copy-error-details-btn"
+                  class="btn btn-compact btn-ghost"
+                  type="button"
+                >
+                  Copy details
+                </button>
+              </div>
+            </details>
+          </div>
+
+          <div class="output-stage">
+            <!-- Empty state -->
+            <div id="empty-state" class="empty-state">
+              <svg class="empty-mark" width="44" height="44" aria-hidden="true">
+                <use href="#snapread-icon" />
+              </svg>
+              <p class="empty-title">Snip any region</p>
+              <p class="empty-shortcut">
+                <span class="sr-only">Global shortcut: </span>
+                <span id="empty-shortcut-keys" class="kbd-group"></span>
+              </p>
+            </div>
+
+            <!-- Active editor state -->
+            <div id="editor-wrap" class="editor-wrap" hidden>
+              <div id="result-meta-bar" class="meta-bar" hidden>
+                <button
+                  id="thumb-preview-btn"
+                  class="thumb-btn"
+                  type="button"
+                  aria-label="Preview captured image"
+                  title="Zoom captured image"
+                  hidden
+                >
+                  <img id="thumb-preview-img" alt="Captured region thumbnail" />
+                </button>
+                <div id="meta-chips" class="meta-chips"></div>
+              </div>
+
+              <label class="sr-only" for="result-output">Extracted text</label>
+              <textarea
+                id="result-output"
+                class="result-textarea is-mono"
+                spellcheck="false"
+                placeholder="Extracted text appears here…"
+              ></textarea>
+
+              <div id="result-warnings" class="warning-strip" hidden></div>
+
+              <div id="undo-toast" class="undo-toast" role="status" hidden>
+                <span id="undo-toast-text">Cleared output.</span>
+                <button
+                  id="undo-clear-btn"
+                  class="btn btn-compact btn-ghost"
+                  type="button"
+                >
+                  Undo
+                </button>
+              </div>
+
+              <div class="editor-toolbar" role="toolbar" aria-label="Text actions">
+                <div class="toolbar-group">
+                  <button
+                    id="copy-result-btn"
+                    class="btn btn-compact btn-secondary"
+                    type="button"
+                  >
+                    <span id="copy-result-icon" aria-hidden="true"></span>
+                    <span id="copy-result-label">Copy</span>
+                  </button>
+                  <button
+                    id="join-lines-btn"
+                    class="btn btn-compact btn-ghost"
+                    type="button"
+                    title="Join soft-wrapped lines into paragraphs"
+                  >
+                    Join lines
+                  </button>
+                  <button
+                    id="trim-lines-btn"
+                    class="btn btn-compact btn-ghost"
+                    type="button"
+                    title="Trim trailing spaces and blank edge lines"
+                  >
+                    Trim
+                  </button>
+                  <button
+                    id="mono-toggle-btn"
+                    class="btn btn-compact btn-ghost"
+                    type="button"
+                    aria-pressed="true"
+                    title="Toggle monospace font"
+                  >
+                    Mono
+                  </button>
+                </div>
+
+                <button
+                  id="clear-result-btn"
+                  class="btn btn-compact btn-ghost btn-danger-quiet"
+                  type="button"
+                  title="Clear output"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- HISTORY TAB -->
+        <section
+          id="panel-history"
+          class="tab-panel history-panel"
+          role="tabpanel"
+          aria-labelledby="tab-history"
+          hidden
+        >
+          <div class="history-toolbar">
+            <label class="sr-only" for="history-search">Search history</label>
+            <input
+              id="history-search"
+              class="text-input search-input"
+              type="search"
+              placeholder="Search history…"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+            <div id="history-clear-controls" class="history-clear-controls">
+              <button
+                id="history-clear-btn"
+                class="btn btn-compact btn-ghost btn-danger-quiet"
+                type="button"
+              >
+                Clear all
+              </button>
+              <button
+                id="history-clear-confirm-btn"
+                class="btn btn-compact btn-danger"
+                type="button"
+                hidden
+              >
+                Confirm
+              </button>
+              <button
+                id="history-clear-cancel-btn"
+                class="btn btn-compact btn-ghost"
+                type="button"
+                hidden
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+
+          <div id="history-disabled-note" class="note-banner" hidden>
+            <span>Session history is paused.</span>
+            <button
+              id="history-open-settings-btn"
+              class="link-btn"
+              type="button"
+            >
+              Enable in Settings
+            </button>
+          </div>
+
+          <div id="history-list" class="history-list" role="list"></div>
+          <div id="history-empty" class="panel-empty" hidden>
+            <p class="empty-title">No captures yet</p>
+            <p class="empty-copy">Recent local captures appear here for this session.</p>
+          </div>
+        </section>
+
+        <!-- SETTINGS TAB -->
+        <section
+          id="panel-settings"
+          class="tab-panel settings-panel"
+          role="tabpanel"
+          aria-labelledby="tab-settings"
+          hidden
+        >
+          <div class="settings-group" role="group" aria-labelledby="legend-shortcut">
+            <h3 id="legend-shortcut" class="settings-legend">Shortcut</h3>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <span class="setting-title" id="shortcut-recorder-label">Global shortcut</span>
+              </div>
+              <div class="shortcut-controls">
+                <button
+                  id="shortcut-record-btn"
+                  class="shortcut-recorder"
+                  type="button"
+                  aria-labelledby="shortcut-recorder-label"
+                  aria-pressed="false"
+                >
+                  <span id="shortcut-record-value" class="kbd-group"></span>
+                </button>
+                <button
+                  id="shortcut-reset-btn"
+                  class="btn btn-compact btn-ghost"
+                  type="button"
+                  title="Reset to default shortcut"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+
+            <p id="shortcut-error-msg" class="field-error" role="alert" hidden></p>
+            <p id="shortcut-wayland-note" class="field-note" hidden>
+              On Wayland, bind your compositor to <code>snapread --capture</code>.
+            </p>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <label class="setting-title" for="setting-shortcut-paused">Pause shortcut</label>
+                <span class="setting-desc">Global hotkey only</span>
+              </div>
+              <input
+                id="setting-shortcut-paused"
+                class="switch-input"
+                type="checkbox"
+                role="switch"
+              />
+            </div>
+          </div>
+
+          <div class="settings-group" role="group" aria-labelledby="legend-recognition">
+            <h3 id="legend-recognition" class="settings-legend">Recognition</h3>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <label class="setting-title" for="setting-default-mode">Default mode</label>
+              </div>
+              <select id="setting-default-mode" class="select-input"></select>
+            </div>
+
+            <div class="setting-row setting-row-stack">
+              <div class="setting-label-wrap">
+                <span class="setting-title" id="lang-selector-label">Languages</span>
+                <span class="setting-desc"><code id="active-lang-code">eng</code></span>
+              </div>
+              <div
+                id="lang-chips"
+                class="lang-chips"
+                role="group"
+                aria-labelledby="lang-selector-label"
+              ></div>
+            </div>
+          </div>
+
+          <div class="settings-group" role="group" aria-labelledby="legend-behavior">
+            <h3 id="legend-behavior" class="settings-legend">Behavior</h3>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <label class="setting-title" for="setting-auto-copy">Auto-copy</label>
+              </div>
+              <input
+                id="setting-auto-copy"
+                class="switch-input"
+                type="checkbox"
+                role="switch"
+              />
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <label class="setting-title" for="setting-hide-on-capture">Hide on capture</label>
+                <span class="setting-desc">Temporarily hides while snipping</span>
+              </div>
+              <input
+                id="setting-hide-on-capture"
+                class="switch-input"
+                type="checkbox"
+                role="switch"
+              />
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <label class="setting-title" for="setting-preserve-history">Session history</label>
+                <span class="setting-desc">In memory; cleared on quit</span>
+              </div>
+              <input
+                id="setting-preserve-history"
+                class="switch-input"
+                type="checkbox"
+                role="switch"
+              />
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <label class="setting-title" for="setting-history-limit">History limit</label>
+              </div>
+              <select id="setting-history-limit" class="select-input select-compact"></select>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <label id="close-to-tray-label" class="setting-title" for="setting-close-to-tray">Close to tray</label>
+                <span id="close-to-tray-desc" class="setting-desc">Keep running in background</span>
+              </div>
+              <input
+                id="setting-close-to-tray"
+                class="switch-input"
+                type="checkbox"
+                role="switch"
+              />
+            </div>
+          </div>
+
+          <div class="settings-group" role="group" aria-labelledby="legend-appearance">
+            <h3 id="legend-appearance" class="settings-legend">Appearance</h3>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <span class="setting-title" id="theme-label">Theme</span>
+              </div>
+              <div
+                class="segmented"
+                role="radiogroup"
+                aria-labelledby="theme-label"
+                id="theme-segmented"
+              >
+                <button class="seg-btn" type="button" role="radio" data-theme-choice="system" aria-checked="true">
+                  System
+                </button>
+                <button class="seg-btn" type="button" role="radio" data-theme-choice="light" aria-checked="false">
+                  Light
+                </button>
+                <button class="seg-btn" type="button" role="radio" data-theme-choice="dark" aria-checked="false">
+                  Dark
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group" role="group" aria-labelledby="legend-system">
+            <h3 id="legend-system" class="settings-legend">System</h3>
+
+            <div class="setting-row">
+              <div class="setting-label-wrap">
+                <span class="setting-title">Diagnostics</span>
+                <span id="settings-env-summary" class="setting-desc">Engine, capture &amp; permissions.</span>
+              </div>
+              <button
+                id="settings-open-diagnostics-btn"
+                class="btn btn-compact btn-ghost"
+                type="button"
+                aria-label="Open diagnostics"
+              >
+                Open diagnostics
+              </button>
+            </div>
+
+            <div id="kbd-legend" class="kbd-legend" aria-label="App keyboard shortcuts"></div>
+          </div>
+        </section>
+
+        <!-- DIAGNOSTICS / SETUP VIEW -->
+        <section
+          id="panel-diagnostics"
+          class="tab-panel diagnostics-panel"
+          aria-label="Diagnostics and setup"
+          hidden
+        >
+          <div class="diag-head">
+            <button
+              id="diagnostics-back-btn"
+              class="btn btn-compact btn-ghost"
+              type="button"
+            >
+              ← Back
+            </button>
+            <h2 class="diag-title">Diagnostics</h2>
+            <button
+              id="diagnostics-recheck-btn"
+              class="btn btn-compact btn-ghost"
+              type="button"
+              aria-busy="false"
+            >
+              Re-check
+            </button>
+          </div>
+
+          <div id="diagnostics-issues" class="diag-issues"></div>
+          <div id="diagnostics-grid" class="diag-grid" aria-label="Environment checks"></div>
+        </section>
+      </main>
+
+      <footer id="app-footer" class="app-footer" hidden>
+        <span id="footer-left" class="footer-left"></span>
+      </footer>
+    </div>
+
+    <!-- Pre-mounted live region for WCAG 4.1.3 announcements -->
+    <div id="live-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Thumbnail zoom preview dialog -->
+    <dialog id="thumb-dialog" class="thumb-dialog" aria-labelledby="thumb-dialog-title">
+      <div class="thumb-dialog-head">
+        <h2 id="thumb-dialog-title" class="thumb-dialog-title">Captured region</h2>
+        <button
+          id="thumb-dialog-close"
+          class="btn btn-compact btn-ghost"
+          type="button"
+          aria-label="Close image preview"
+        >
+          Close
+        </button>
+      </div>
+      <div class="thumb-dialog-body">
+        <img id="thumb-dialog-img" alt="Zoomed preview of the captured screen region" />
+      </div>
+    </dialog>
   </body>
 </html>
