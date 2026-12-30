@@ -15,7 +15,8 @@ SnapRead is built to be **100% local**. It does not require an account, does not
    - Preferences (hotkey, OCR language, default formatting mode, theme, tray/history options) are stored locally in your operating system's standard user configuration directory (mode `0600` on Unix). No secrets or captured content are stored there.
 4. **On-device OCR engines:**
    - On macOS, SnapRead runs **Apple Vision** (`VNRecognizeTextRequestRevision3`) strictly on-device with no cloud API or Siri/Apple upload.
-   - On Linux and Windows (and as fallback on macOS), SnapRead invokes your locally installed **Tesseract** binary.
+   - On Windows, SnapRead runs built-in **`Windows.Media.Ocr`** strictly offline on-device.
+   - On Linux (and as fallback on macOS/Windows), SnapRead invokes your locally installed **Tesseract** binary.
 
 ## Network Activity
 

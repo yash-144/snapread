@@ -45,7 +45,7 @@ SnapRead is a **100% local desktop utility** with no cloud backend, no accounts,
    - Ephemeral screenshots are created inside a per-capture private temporary directory (`0700` permissions on Unix) via `tempfile` rather than a fixed shared path in `/tmp`.
    - Temporary files are removed automatically when capture completes, fails, or is cancelled.
 3. **External Capture & OCR Subprocesses:**
-   - On macOS, default OCR runs **on-device via `Vision.framework`** (`objc2-vision`) without spawning a shell or external binary.
+   - On macOS and Windows, default OCR runs **on-device** via **`Vision.framework`** (`objc2-vision`) and **`Windows.Media.Ocr`** (`windows` crate) without spawning a shell or external binary.
    - Subprocesses (`tesseract` and OS capture tools) are invoked with argument arrays (avoiding untrusted shell interpolation of language codes or file paths).
    - OCR language codes are validated against an allowlist pattern before being passed to `tesseract`.
    - Windows subprocesses suppress transient console windows where supported.

@@ -11,7 +11,7 @@ Grab dark-mode code snippets, terminal logs, error strings, and tables (`Markdow
 Basic plain-text OCR is now built into macOS and Windows. SnapRead targets the gap where built-ins and heavy OCR suites fall short:
 
 - **Linux tiling-WM & cross-OS workflows:** Built for Hyprland, Sway, i3, GNOME, KDE, macOS, and Windows with one consistent hotkey and UI instead of a 350 MB Flatpak or X11-only tool.
-- **Developer-focused recognition pipeline:** Native offline **Apple Vision** (`VNRecognizeTextRequestRevision3`) by default on macOS for sharp dark-mode syntax, symbols, bullets, arrows, and multi-script auto-detection — plus a hardened **Tesseract** pipeline (fallback on macOS, primary on Linux/Windows) with automatic dark-mode inversion, contrast normalization, alpha-composited transparency handling, Retina/HiDPI-aware scaling with decompression-bomb guards, quiet-zone padding, single-space normalization, and `preserve_interword_spaces`.
+- **Developer-focused recognition pipeline:** Native offline **Apple Vision** (`VNRecognizeTextRequestRevision3`) on macOS and built-in **`Windows.Media.Ocr`** on Windows (with `4096 px` downscale guard, CJK spacing fix, and BCP-47 mapping) — zero external OCR install on either OS — plus a hardened **Tesseract** pipeline (fallback on macOS/Windows, primary on Linux) with automatic dark-mode inversion, contrast normalization, alpha-composited transparency handling, Retina/HiDPI-aware scaling with decompression-bomb guards, quiet-zone padding, single-space normalization, and `preserve_interword_spaces`.
 - **Structured post-processing:** Switch output modes instantaneously on the latest capture without re-snipping (`auto`, `raw`, `single_line`, `unwrap`, `preserve_layout`, `markdown_table`, `markdown_code`). Includes 6 s **Undo** for reformat, `Join lines`, `Trim`, and `Clear`.
 - **Headless CLI:** Run `snapread --capture`, `--file <path>`, `--doctor`, or `--hidden` directly — great for Wayland compositor keybindings (Hyprland/Sway/i3), scripts, and local diagnostics.
 - **Minimal desktop-native UI:** Flat zero-card layout with hairline dividers, unified dashed selection-rectangle + cursor mark, native macOS overlay titlebar, system tray & close-to-tray, locked UI chrome selection, full keyboard navigation, light/dark themes, and WCAG 2.2 AA contrast.
@@ -46,8 +46,9 @@ Basic plain-text OCR is now built into macOS and Windows. SnapRead targets the g
 
 ## Prerequisites & Platform Setup
 
-- **macOS (12.0+):** Zero external OCR dependency — SnapRead uses native on-device **Apple Vision** (`VNRecognizeTextRequestRevision3`) by default. Tesseract is optional fallback.
-- **Linux & Windows:** Require **Tesseract OCR** (`tesseract`) and at least the English language pack (`eng`) installed on your system.
+- **macOS (12.0+):** Zero external OCR dependency — uses native on-device **Apple Vision** (`VNRecognizeTextRequestRevision3`) by default (Tesseract is optional fallback).
+- **Windows (10/11):** Zero external OCR dependency — uses built-in **`Windows.Media.Ocr`** by default for installed Windows language packs (Tesseract is optional fallback).
+- **Linux:** Requires **Tesseract OCR** (`tesseract`) and at least the English language pack (`eng`) installed on your system.
 
 ### Linux (Wayland & X11)
 
@@ -106,13 +107,13 @@ No extra OCR or snipping installs are required: SnapRead uses **Apple Vision** (
 
 ### Windows (10/11)
 
-1. Install Tesseract for Windows (for example via winget or UB Mannheim builds) and ensure `tesseract.exe` is on your `PATH`:
+No extra OCR install is required for languages enabled in Windows: SnapRead uses built-in **`Windows.Media.Ocr`** by default (with automatic `4096 px` clamping and CJK spacing cleanup) and uses Windows' built-in `ms-screenclip:` snipping overlay.
+
+1. *(Optional fallback engine)* Install Tesseract if you want extra language packs or a fallback engine:
 
    ```powershell
    winget install UB-Mannheim.TesseractOCR
    ```
-
-2. SnapRead uses Windows' built-in `ms-screenclip:` snipping overlay.
 
 > **Clipboard note:** `ms-screenclip:` briefly places the snipped region on the Windows clipboard so SnapRead can read and OCR it locally.
 
@@ -155,7 +156,7 @@ Language codes are validated strictly (`[A-Za-z0-9_]+`, separated by `+`) before
 ## Troubleshooting
 
 - **Nothing happens or permission denied on macOS:** Check **System Settings → Privacy & Security → Screen Recording**, confirm **SnapRead** is enabled, and quit & reopen the app. If you previously ran an ad-hoc build, remove the old entry (`-`), reopen SnapRead, and re-enable it. Note that running `snapread --doctor` in a terminal checks your *terminal's* Screen Recording permission rather than `SnapRead.app`'s.
-- **`tesseract` not found (Linux/Windows):** Open **Settings → Diagnostics** to verify the resolved binary path. On macOS, native Apple Vision works without Tesseract; Homebrew paths (`/opt/homebrew/bin`, `/usr/local/bin`) are also checked automatically for fallback.
+- **`tesseract` not found (Linux):** Open **Settings → Diagnostics** to verify the resolved binary path. On macOS (Apple Vision) and Windows (`Windows.Media.Ocr`), native OCR works without Tesseract; Homebrew paths (`/opt/homebrew/bin`, `/usr/local/bin`) and `C:\Program Files\Tesseract-OCR` are checked automatically for fallback.
 - **Missing language pack:** Install the matching pack (`tesseract-ocr-<lang>` on Debian/Ubuntu, `tesseract-langpack-<lang>` on Fedora, `tesseract-data-<lang>` on Arch, or `brew install tesseract-lang` on macOS).
 - **Cancel (`Esc`) or empty selection:** SnapRead exits cleanly without overwriting your previous result or clipboard text.
 - **Wayland capture/clipboard issues:** Ensure `slurp` + `grim` (wlroots) or your DE's snipper (`spectacle`, `gnome-screenshot`, `flameshot`) is installed.
