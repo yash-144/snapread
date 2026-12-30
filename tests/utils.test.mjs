@@ -130,6 +130,24 @@ describe("detectIsMac", () => {
     assert.equal(typeof detectIsMac(), "boolean");
     assert.equal(typeof detectIsMac(""), "boolean");
   });
+
+  it("returns false when navigator is unavailable (e.g. Node 20)", () => {
+    const prev = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      assert.equal(detectIsMac(), false);
+      assert.equal(detectIsMac(""), false);
+    } finally {
+      if (prev) {
+        Object.defineProperty(globalThis, "navigator", prev);
+      } else {
+        delete globalThis.navigator;
+      }
+    }
+  });
 });
 
 describe("formatShortcutTokens & formatShortcutText", () => {

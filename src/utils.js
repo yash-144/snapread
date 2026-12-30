@@ -140,6 +140,9 @@ export function detectIsMac(osHint) {
     const low = osHint.toLowerCase();
     return low.includes("mac") || low.includes("darwin");
   }
+  if (typeof navigator === "undefined") {
+    return false;
+  }
   const platform =
     navigator.userAgentData?.platform ||
     navigator.platform ||
