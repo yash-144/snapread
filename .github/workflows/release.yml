@@ -7,35 +7,73 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  check-release:
+    name: Verify versions and tag
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4 # TODO: pin to commit SHA
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4 # TODO: pin to commit SHA
+        with:
+          node-version-file: .nvmrc
+
+      - name: Verify version sync
+        run: node scripts/check-version-sync.mjs
+
   build:
+    name: Build (${{ matrix.os_label }})
+    needs: check-release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: ubuntu-22.04
+            os_label: linux
             args: "--bundles deb,rpm"
           - platform: windows-latest
+            os_label: windows
             args: ""
           - platform: macos-latest
+            os_label: macos
             args: ""
 
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4 # TODO: pin to commit SHA
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v4 # TODO: pin to commit SHA
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@stable # TODO: pin to commit SHA
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2 # TODO: pin to commit SHA
+        with:
+          workspaces: src-tauri
 
       - name: Install Linux system dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -47,23 +85,135 @@ jobs:
             libsoup-3.0-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
-            patchelf
+            patchelf \
+            rpm
 
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Build and publish release assets
-        uses: tauri-apps/tauri-action@v0
+      - name: Build and publish draft release assets
+        uses: tauri-apps/tauri-action@v1 # TODO: pin to commit SHA
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Note: macOS builds are currently unsigned (no security warning bypass).
-          # To enable code signing, add APPLE_CERTIFICATE, APPLE_ID, APPLE_PASSWORD to repo secrets.
-          # See: https://tauri.app/en/book/publishing/sign-macos/
+          # Note: macOS builds are currently unsigned (required for Homebrew Cask and Gatekeeper bypass).
+          # To enable Developer ID signing & notarization, configure:
+          #   - APPLE_CERTIFICATE
+          #   - APPLE_CERTIFICATE_PASSWORD
+          #   - APPLE_SIGNING_IDENTITY
+          #   - APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_PATH (App Store Connect API key; preferred)
+          #     OR APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
+          # See: https://v2.tauri.app/distribute/sign/macos/
         with:
           projectPath: .
-          tagName: snapread-v__VERSION__
+          tagName: v__VERSION__
           releaseName: SnapRead v__VERSION__
-          releaseBody: See attached installers for Linux, Windows, and macOS.
+          releaseBody: |
+            See attached installers for Linux (`.deb`, `.rpm`), Windows, and macOS, along with `SHA256SUMS.txt`.
+
+            **Note:** macOS and Windows installers in v0.2 are currently unsigned; verify hashes against `SHA256SUMS.txt` before installing.
           releaseDraft: true
           prerelease: false
+          uploadUpdaterJson: false
+          retryAttempts: 3
           args: ${{ matrix.args }}
+
+      - name: Verify Linux bundle metadata
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          set -euo pipefail
+          DEB=$(find src-tauri/target/release/bundle/deb -name '*.deb' -print -quit)
+          RPM=$(find src-tauri/target/release/bundle/rpm -name '*.rpm' -print -quit)
+
+          test -n "$DEB" || { echo "Missing .deb artifact"; exit 1; }
+          test -n "$RPM" || { echo "Missing .rpm artifact"; exit 1; }
+
+          echo "=== .deb metadata ==="
+          DEB_INFO=$(dpkg-deb -I "$DEB")
+          echo "$DEB_INFO"
+          echo "$DEB_INFO" | grep -q "tesseract-ocr"
+          echo "$DEB_INFO" | grep -q "tesseract-ocr-eng"
+          echo "$DEB_INFO" | grep -q "Recommends:"
+
+          echo "=== .rpm requirements ==="
+          RPM_REQS=$(rpm -qpR "$RPM")
+          echo "$RPM_REQS"
+          echo "$RPM_REQS" | grep -q "^tesseract$"
+          echo "$RPM_REQS" | grep -q "^tesseract-langpack-eng$"
+
+      - name: Stage release artifacts (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          mkdir -p staged-artifacts
+          find src-tauri/target/release/bundle -type f \
+            \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.app.tar.gz' \) \
+            -exec cp -f {} staged-artifacts/ \;
+          ls -la staged-artifacts/
+
+      - name: Stage release artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staged-artifacts | Out-Null
+          Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -File |
+            Where-Object { $_.Extension -in '.msi', '.exe' } |
+            Copy-Item -Destination staged-artifacts/ -Force
+          Get-ChildItem staged-artifacts/
+
+      - name: Upload staged artifacts for checksums & provenance
+        uses: actions/upload-artifact@v4 # TODO: pin to commit SHA
+        with:
+          name: bundle-${{ matrix.os_label }}
+          path: staged-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  finalize:
+    name: Checksums & build provenance
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4 # TODO: pin to commit SHA
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4 # TODO: pin to commit SHA
+        with:
+          node-version-file: .nvmrc
+
+      - name: Download staged release artifacts
+        uses: actions/download-artifact@v4 # TODO: pin to commit SHA
+        with:
+          pattern: bundle-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd dist
+          LC_ALL=C sha256sum * | sort -k2 > ../SHA256SUMS.txt
+          cd ..
+          cat SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2 # TODO: pin to commit SHA
+        with:
+          subject-path: "dist/*"
+
+      - name: Upload SHA256SUMS.txt to draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")
+          gh release upload "v${VERSION}" SHA256SUMS.txt --clobber

@@ -1,125 +1,216 @@
 # SnapRead
 
-SnapRead is a lightweight, local-first desktop tool that turns a quick screen snip into clipboard-ready text.
+**Tiny, 100% local, cross-platform structured snip-to-clipboard OCR for developers and technical workers.**
 
-Press a shortcut, select a region, and the app extracts the text for you without sending anything to the cloud.
+Grab dark-mode code snippets, terminal logs, error strings, and tables (`Markdown` / `TSV` / layout-preserved text) in one hotkey across **Linux (Wayland & X11)**, **Windows**, and **macOS** — with zero accounts, zero cloud calls, and zero telemetry.
 
-## Highlights
+---
 
-- One shortcut opens the snipping flow.
-- Text is OCR'd locally and copied to the clipboard.
-- Built with Tauri and Rust for a small footprint and fast startup.
-- Designed to stay simple: no account, no sync, no background service requirement.
+## Why SnapRead?
 
-## Current Behavior
+Basic plain-text OCR is now built into macOS and Windows. SnapRead targets the gap where built-ins and heavy OCR suites fall short:
 
-- Global shortcut: `CommandOrControl+Shift+X`
-- OCR pipeline: capture -> preprocess -> OCR -> clipboard
-- Platform capture support:
-  - Linux: `slurp + grim`, with fallbacks to `gnome-screenshot`, `flameshot`, `scrot`, `maim`, and `import`
-  - macOS: `screencapture -i`
-  - Windows: `ms-screenclip:` with clipboard image extraction
-- OCR preprocessing with grayscale conversion and upscaling for better recognition
-- Minimal UI showing status, shortcut, and last OCR result
+- **Linux tiling-WM & cross-OS workflows:** Built for Hyprland, Sway, i3, GNOME, KDE, macOS, and Windows with one consistent hotkey and UI instead of a 350 MB Flatpak or X11-only tool.
+- **Developer-focused recognition pipeline:** Native offline **Apple Vision** (`VNRecognizeTextRequestRevision3`) by default on macOS for sharp dark-mode syntax, symbols, bullets, arrows, and multi-script auto-detection — plus a hardened **Tesseract** pipeline (fallback on macOS, primary on Linux/Windows) with automatic dark-mode inversion, contrast normalization, alpha-composited transparency handling, Retina/HiDPI-aware scaling with decompression-bomb guards, quiet-zone padding, single-space normalization, and `preserve_interword_spaces`.
+- **Structured post-processing:** Switch output modes instantaneously on the latest capture without re-snipping (`auto`, `raw`, `single_line`, `unwrap`, `preserve_layout`, `markdown_table`, `markdown_code`). Includes 6 s **Undo** for reformat, `Join lines`, `Trim`, and `Clear`.
+- **Headless CLI:** Run `snapread --capture`, `--file <path>`, `--doctor`, or `--hidden` directly — great for Wayland compositor keybindings (Hyprland/Sway/i3), scripts, and local diagnostics.
+- **Minimal desktop-native UI:** Flat zero-card layout with hairline dividers, unified dashed selection-rectangle + cursor mark, native macOS overlay titlebar, system tray & close-to-tray, locked UI chrome selection, full keyboard navigation, light/dark themes, and WCAG 2.2 AA contrast.
+- **Local-only & privacy-first:** Ephemeral captures live in a per-capture `0700` temp directory and are deleted immediately after OCR. Session history stays strictly in memory.
 
-## Setup
+---
 
-### Requirements
+## Features (v0.2)
 
-- Rust toolchain
-- Node.js and npm
-- `tesseract` in `PATH`
+- **Global hotkey in Rust** (`CommandOrControl+Shift+X` by default, configurable in **Settings**, pauseable from the tray or UI).
+- **System tray & close-to-tray** so the shortcut stays active even when the window is hidden.
+- **Non-destructive state handling:** Cancelling with `Esc` or hitting a clipboard error never wipes your previous or newly recognized text.
+- **3-tab minimalist desktop UI (`Result` · `History` · `Settings`)** plus a **Diagnostics** view (accessible from **Settings**, with a tab alert dot when issues exist) that checks OCR engine, installed language packs, OS snipping backend, shortcut status, and macOS Screen Recording permission.
+- **Headless CLI mode** (`--capture`, `--file`, `--doctor`, `--hidden`, `--help`, `--version`) for scripts and Wayland compositor bindings.
+- **Keyboard-first workflow:** `⌘/Ctrl+1–3` tabs, `⌘/Ctrl+,` Settings, `⌘/Ctrl+Enter` capture, `⌘/Ctrl+Shift+C` copy (respects active text selections), roving arrow keys on tabs/modes/theme switcher, and `Esc` cancel/back without ever wiping prior output.
+- **Configurable OCR language** via **Settings** (with human-readable language names) or `SNAPREAD_OCR_LANG` (e.g. `eng`, `eng+deu`). On macOS, Apple Vision auto-detects 18+ scripts offline with zero language packs required.
+- **Hardened Tauri v2 shell:** Strict CSP (`default-src 'none'`), `freezePrototype: true`, minimal window capabilities (no `opener` plugin, no JS global-shortcut registration), locked UI chrome selection, and `cargo-deny` + `npm audit` + automated Rust & Node tests in CI.
 
-### Linux notes
+### Post-Processing Modes
 
-Install at least one snipping tool:
+| Mode | Best For |
+| --- | --- |
+| `auto` | General technical captures with sensible formatting defaults |
+| `raw` | Unmodified Tesseract output |
+| `single_line` | Error IDs, hashes, tokens, or short strings |
+| `unwrap` | Wrapped paragraphs, stack messages, and terminal prose |
+| `preserve_layout` | Indented code blocks, YAML, and column-aligned logs |
+| `markdown_table` | Tabular data formatted as a Markdown table |
+| `markdown_code` | Code snippets wrapped in a fenced Markdown code block |
 
-- Preferred: `slurp` and `grim`
-- Alternative: `gnome-screenshot`
-- Alternative: `flameshot`
+---
 
-If you are on Ubuntu or Debian:
+## Prerequisites & Platform Setup
 
-```bash
-sudo apt-get install -y tesseract-ocr gnome-screenshot
-```
+- **macOS (12.0+):** Zero external OCR dependency — SnapRead uses native on-device **Apple Vision** (`VNRecognizeTextRequestRevision3`) by default. Tesseract is optional fallback.
+- **Linux & Windows:** Require **Tesseract OCR** (`tesseract`) and at least the English language pack (`eng`) installed on your system.
 
-## Run locally
+### Linux (Wayland & X11)
 
-```bash
-npm install
-npm run tauri dev
-```
+#### Debian / Ubuntu
 
-## Build and Release for Multiple Platforms
+The `.deb` release package declares `tesseract-ocr` and `tesseract-ocr-eng` as dependencies and recommends `slurp`, `grim`, `flameshot`, `gnome-screenshot`, and `kde-spectacle`.
 
-This repository includes a native multi-platform release workflow at `.github/workflows/release.yml`.
-
-- Linux builds run on `ubuntu-22.04`
-  - Bundles: `.deb` and `.rpm`
-- Windows builds run on `windows-latest`
-- macOS builds run on `macos-latest`
-
-How to trigger a release build:
-
-1. Update versions if needed (`package.json` and `src-tauri/tauri.conf.json`).
-2. Create and push a version tag:
+For manual installation:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+# Wayland (Hyprland / Sway / wlroots)
+sudo apt-get install -y tesseract-ocr tesseract-ocr-eng slurp grim
+
+# GNOME / KDE / X11 alternatives
+sudo apt-get install -y tesseract-ocr tesseract-ocr-eng gnome-screenshot   # GNOME
+sudo apt-get install -y tesseract-ocr tesseract-ocr-eng kde-spectacle      # KDE
+sudo apt-get install -y tesseract-ocr tesseract-ocr-eng flameshot          # X11 / cross-DE
 ```
 
-3. GitHub Actions will build installers and attach them to a draft release.
+#### Fedora / RPM
 
-For signed production releases, configure these repository secrets:
+The `.rpm` package declares `tesseract` and `tesseract-langpack-eng` as runtime dependencies. Install a snipping backend separately:
 
-- `APPLE_CERTIFICATE`
-- `APPLE_CERTIFICATE_PASSWORD`
-- `APPLE_SIGNING_IDENTITY`
-- `APPLE_ID`
-- `APPLE_PASSWORD`
-- `APPLE_TEAM_ID`
-- `TAURI_SIGNING_PRIVATE_KEY`
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+```bash
+sudo dnf install -y tesseract tesseract-langpack-eng slurp grim   # Wayland (wlroots)
+# or: sudo dnf install -y spectacle                                # KDE
+# or: sudo dnf install -y gnome-screenshot                         # GNOME
+# or: sudo dnf install -y flameshot                                # X11 / cross-DE
+```
+
+#### Arch Linux
+
+```bash
+sudo pacman -S tesseract tesseract-data-eng slurp grim
+```
+
+> **Wayland global shortcuts:** Wayland compositors restrict background apps from registering global hotkeys directly. If your compositor blocks SnapRead's shortcut, open the **Setup** diagnostics view for status and bind a compositor hotkey to trigger SnapRead, or trigger capture from the tray/window.
+
+### macOS (12.0+)
+
+No extra OCR or snipping installs are required: SnapRead uses **Apple Vision** (`objc2-vision`) for on-device OCR (with multi-script auto-detection) and the built-in `/usr/sbin/screencapture` tool for region selection.
+
+1. *(Optional fallback engine)* Install Tesseract via Homebrew if you want Tesseract fallback or extra `.traineddata` packs:
+
+   ```bash
+   brew install tesseract
+   brew install tesseract-lang   # optional extra language packs
+   ```
+
+2. **Grant Screen Recording permission:**
+   - Open **System Settings → Privacy & Security → Screen Recording** and enable **SnapRead**.
+   - Quit and reopen SnapRead once after granting permission.
+   - *Local development note:* Sign `/Applications/SnapRead.app` with an **Apple Development** identity (`codesign --force --deep --options runtime --sign <IDENTITY> --entitlements src-tauri/Entitlements.plist /Applications/SnapRead.app`) instead of ad-hoc signing so macOS keeps Screen Recording permission across rebuilds instead of resetting on every `cdhash` change.
+
+> **Unsigned release builds notice (v0.2):** Release `.dmg` builds are currently unsigned while Developer ID notarization is pending. Verify the download against `SHA256SUMS.txt` on the release page before opening. If Gatekeeper blocks first launch, review the warning carefully and use **System Settings → Privacy & Security → Open Anyway** only if you trust the verified release.
+
+### Windows (10/11)
+
+1. Install Tesseract for Windows (for example via winget or UB Mannheim builds) and ensure `tesseract.exe` is on your `PATH`:
+
+   ```powershell
+   winget install UB-Mannheim.TesseractOCR
+   ```
+
+2. SnapRead uses Windows' built-in `ms-screenclip:` snipping overlay.
+
+> **Clipboard note:** `ms-screenclip:` briefly places the snipped region on the Windows clipboard so SnapRead can read and OCR it locally.
+
+> **Unsigned builds notice (v0.2):** Release installers are currently unsigned while open-source Windows code signing onboarding is pending. Verify the download against `SHA256SUMS.txt` before installing.
+
+---
 
 ## Use
 
-1. Launch the app.
-2. Press `CommandOrControl+Shift+X`.
-3. Select the area containing text.
-4. Paste the recognized text anywhere you need it.
+1. Launch **SnapRead**.
+2. Press `CommandOrControl+Shift+X` (or click **Capture** / use the tray icon).
+3. Drag-select the region containing text, code, logs, or a table.
+4. Paste anywhere (`Ctrl+V` / `Cmd+V`), or switch the formatting mode in the **Result** tab to reformat and copy again without re-snipping.
 
-You can also click **Capture Text Now** in the app window.
-
-## OCR Language Tuning
-
-Set the OCR language before starting the app:
+### CLI Usage
 
 ```bash
-SNAPREAD_OCR_LANG=eng npm run tauri dev
+snapread --hidden                                       # start in tray / menu bar
+snapread --capture [--mode MODE] [--lang LANG] [--stdout] [--copy]
+snapread --file image.png --mode markdown_code --stdout # OCR an existing image
+snapread --doctor                                       # inspect engine, tools & permissions
+snapread --help
+snapread --version
 ```
 
-For multiple installed language packs:
+Modes: `auto`, `raw`, `single_line`, `unwrap`, `preserve_layout`, `markdown_table`, `markdown_code`.
+
+### Setting the Default OCR Language
+
+Change the language inside **Settings**, or pass `SNAPREAD_OCR_LANG` before starting the app (supports `+`-separated installed packs such as `eng+deu`):
 
 ```bash
 SNAPREAD_OCR_LANG=eng+deu npm run tauri dev
 ```
 
-`READMYSCREEN_OCR_LANG` is still accepted for compatibility.
+Language codes are validated strictly (`[A-Za-z0-9_]+`, separated by `+`) before being passed to `tesseract`.
 
-## Project Direction
+---
 
-The current implementation uses Tesseract as the cross-platform OCR baseline. The next step is to add native OCR adapters for Windows and macOS so the app can use the fastest and most accurate engine available on each platform.
+## Troubleshooting
 
-Planned improvements:
+- **Nothing happens or permission denied on macOS:** Check **System Settings → Privacy & Security → Screen Recording**, confirm **SnapRead** is enabled, and quit & reopen the app. If you previously ran an ad-hoc build, remove the old entry (`-`), reopen SnapRead, and re-enable it. Note that running `snapread --doctor` in a terminal checks your *terminal's* Screen Recording permission rather than `SnapRead.app`'s.
+- **`tesseract` not found (Linux/Windows):** Open **Settings → Diagnostics** to verify the resolved binary path. On macOS, native Apple Vision works without Tesseract; Homebrew paths (`/opt/homebrew/bin`, `/usr/local/bin`) are also checked automatically for fallback.
+- **Missing language pack:** Install the matching pack (`tesseract-ocr-<lang>` on Debian/Ubuntu, `tesseract-langpack-<lang>` on Fedora, `tesseract-data-<lang>` on Arch, or `brew install tesseract-lang` on macOS).
+- **Cancel (`Esc`) or empty selection:** SnapRead exits cleanly without overwriting your previous result or clipboard text.
+- **Wayland capture/clipboard issues:** Ensure `slurp` + `grim` (wlroots) or your DE's snipper (`spectacle`, `gnome-screenshot`, `flameshot`) is installed.
 
-- Native OCR on Windows with Windows OCR APIs
-- Native OCR on macOS with Vision
-- Tray/background mode for silent hotkey use
-- Configurable shortcut and OCR language
-- Better text layout reconstruction for pasted snippets
+---
 
-## Public Description
+## Development & Verification
 
-SnapRead is a fast, minimal screen-to-text utility for desktop users who want to grab text from anywhere on the screen and copy it immediately.
+### Toolchain
+
+- Node.js `20` (see `.nvmrc`)
+- Rust `stable` with `rustfmt` and `clippy` (see `rust-toolchain.toml`)
+- Platform Tauri v2 build prerequisites (on Ubuntu/Debian: `libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev patchelf`)
+
+### Common Commands
+
+```bash
+npm ci
+npm run tauri dev
+
+# Quality gates (mirrored in CI)
+npm run check   # check:versions + check:js + node:test suite (59 tests)
+cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --all-targets   # 34 unit + integration tests
+npx tauri build --no-bundle
+```
+
+---
+
+## Releases & Supply Chain
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) on `v*` tags:
+
+1. Verify every manifest matches the release version:
+
+   ```bash
+   node scripts/check-version-sync.mjs --tag v0.2.0
+   ```
+
+2. Push the tag:
+
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+CI produces draft installers for Linux (`.deb`, `.rpm`), Windows, and macOS, verifies Linux package dependencies (`dpkg-deb -I`, `rpm -qpR`), generates `SHA256SUMS.txt`, and attaches GitHub build provenance attestations.
+
+For macOS Developer ID signing and notarization setup in CI, see the [Tauri v2 macOS code signing documentation](https://v2.tauri.app/distribute/sign/macos/).
+
+---
+
+## Privacy, Security & License
+
+- **Privacy Policy:** [PRIVACY.md](./PRIVACY.md) — zero cloud, zero telemetry, `0700` ephemeral temp captures, in-memory history.
+- **Security Policy:** [SECURITY.md](./SECURITY.md) — private vulnerability reporting, threat model, hardening controls, and signing status.
+- **License:** [MIT](./LICENSE) — Copyright (c) 2026 Yash.
