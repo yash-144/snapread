@@ -1,302 +1,215 @@
-use anyhow::{anyhow, Context, Result};
-use arboard::Clipboard;
-use image::imageops::FilterType;
-use image::DynamicImage;
-use std::fs;
-use std::path::Path;
-use std::process::Command;
+pub mod capture;
+pub mod cli;
+pub mod clipboard;
+pub mod error;
+pub mod history;
+pub mod ocr;
+pub mod pipeline;
+pub mod settings;
+pub mod shortcut;
+pub mod state;
+pub mod temp;
+pub mod tray;
 
-#[cfg(target_os = "windows")]
-use image::RgbaImage;
-#[cfg(target_os = "windows")]
-use std::thread;
-#[cfg(target_os = "windows")]
-use std::time::{Duration, Instant};
+use error::SnapResult;
+use history::HistoryItem;
+use ocr::engine::OcrEngine;
+use ocr::engines::tesseract::TesseractEngine;
+use ocr::types::{OcrResult, PostProcessMode};
+use pipeline::{CaptureOptions, EnvironmentReport};
+use settings::{AppSettings, PartialAppSettings};
+use shortcut::ShortcutStatus;
+use state::{AppState, CaptureSource};
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
 #[tauri::command]
-async fn capture_screen_text() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(run_capture_pipeline)
-        .await
-        .map_err(|err| format!("capture task failed: {err}"))?
-        .map_err(|err| err.to_string())
+async fn capture_and_ocr(app: AppHandle, options: Option<CaptureOptions>) -> SnapResult<OcrResult> {
+    pipeline::trigger_capture_from_ui_or_os(app, options, CaptureSource::Button).await
+}
+
+#[tauri::command]
+async fn capture_screen_text(app: AppHandle) -> SnapResult<String> {
+    let result = pipeline::trigger_capture_from_ui_or_os(app, None, CaptureSource::Button).await?;
+    Ok(result.text)
+}
+
+#[tauri::command]
+fn cancel_capture(state: State<'_, AppState>) -> bool {
+    state.cancel_active()
+}
+
+#[tauri::command]
+fn reformat_last_ocr(state: State<'_, AppState>, mode: PostProcessMode) -> Option<OcrResult> {
+    pipeline::reformat_last(&state, mode)
+}
+
+#[tauri::command]
+fn copy_text(state: State<'_, AppState>, text: String) -> SnapResult<()> {
+    state.clipboard.set_text(&text)
 }
 
 #[tauri::command]
 fn default_shortcut() -> &'static str {
-    "CommandOrControl+Shift+X"
+    shortcut::default_shortcut()
 }
 
-fn run_capture_pipeline() -> Result<String> {
-    let work_dir = std::env::temp_dir().join("snapread");
-    fs::create_dir_all(&work_dir).context("unable to create temporary working directory")?;
-
-    let capture_path = work_dir.join("capture.png");
-    let preprocessed_path = work_dir.join("capture.preprocessed.png");
-
-    capture_region_to_file(&capture_path)?;
-    preprocess_for_ocr(&capture_path, &preprocessed_path)?;
-
-    let text = run_tesseract_ocr(&preprocessed_path)?;
-    let normalized = text.trim().to_owned();
-    if normalized.is_empty() {
-        return Err(anyhow!(
-            "OCR result was empty. Try a tighter snip or verify Tesseract language data."
-        ));
-    }
-
-    let mut clipboard = Clipboard::new().context("unable to access clipboard")?;
-    clipboard
-        .set_text(normalized.clone())
-        .context("unable to copy OCR text to clipboard")?;
-
-    Ok(normalized)
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> AppSettings {
+    state
+        .settings_snapshot()
+        .with_shortcut_status(state.shortcut_status_snapshot())
 }
 
-fn preprocess_for_ocr(input: &Path, output: &Path) -> Result<()> {
-    let image = image::open(input).context("failed to load captured image")?;
-    let luma = image.to_luma8();
-    let upscaled = image::imageops::resize(
-        &luma,
-        luma.width().saturating_mul(2).max(1),
-        luma.height().saturating_mul(2).max(1),
-        FilterType::CatmullRom,
-    );
+#[tauri::command]
+fn update_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: PartialAppSettings,
+) -> SnapResult<AppSettings> {
+    let current = state.settings_snapshot();
+    let next = settings.apply_to(&current)?;
 
-    DynamicImage::ImageLuma8(upscaled)
-        .save(output)
-        .context("failed to save preprocessed image")?;
-
-    Ok(())
-}
-
-fn run_tesseract_ocr(image_path: &Path) -> Result<String> {
-    let language = std::env::var("SNAPREAD_OCR_LANG")
-        .or_else(|_| std::env::var("READMYSCREEN_OCR_LANG"))
-        .unwrap_or_else(|_| "eng".to_string());
-
-    #[cfg(target_os = "linux")]
-    if !command_exists("tesseract") {
-        return Err(anyhow!(linux_missing_tesseract_message()));
-    }
-
-    let output = Command::new("tesseract")
-        .arg(image_path)
-        .arg("stdout")
-        .args(["--oem", "1", "--psm", "6", "-l"])
-        .arg(language)
-        .output()
-        .context("failed to launch tesseract. Install it and ensure it is in PATH")?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(anyhow!("tesseract failed: {stderr}"));
-    }
-
-    let recognized = String::from_utf8(output.stdout).context("tesseract returned invalid UTF-8")?;
-    Ok(recognized)
-}
-
-#[cfg(target_os = "linux")]
-fn capture_region_to_file(output: &Path) -> Result<()> {
-    if command_exists("slurp") && command_exists("grim") {
-        let script = format!("slurp | grim -g - {}", shell_quote(output));
-        run_shell(&script).context("snip command failed (slurp + grim)")?;
-        ensure_non_empty_file(output)?;
-        return Ok(());
-    }
-
-    if command_exists("gnome-screenshot") {
-        let status = Command::new("gnome-screenshot")
-            .args(["-a", "-f"])
-            .arg(output)
-            .status()
-            .context("failed to launch gnome-screenshot")?;
-
-        if status.success() {
-            ensure_non_empty_file(output)?;
-            return Ok(());
-        }
-    }
-
-    if command_exists("flameshot") {
-        let script = format!("flameshot gui -r > {}", shell_quote(output));
-        run_shell(&script).context("snip command failed (flameshot)")?;
-        ensure_non_empty_file(output)?;
-        return Ok(());
-    }
-
-    if command_exists("scrot") {
-        let status = Command::new("scrot")
-            .arg("-s")
-            .arg(output)
-            .status()
-            .context("failed to launch scrot")?;
-
-        if status.success() {
-            ensure_non_empty_file(output)?;
-            return Ok(());
-        }
-    }
-
-    if command_exists("maim") {
-        let status = Command::new("maim")
-            .arg("-s")
-            .arg(output)
-            .status()
-            .context("failed to launch maim")?;
-
-        if status.success() {
-            ensure_non_empty_file(output)?;
-            return Ok(());
-        }
-    }
-
-    if command_exists("import") {
-        let status = Command::new("import")
-            .arg(output)
-            .status()
-            .context("failed to launch ImageMagick import")?;
-
-        if status.success() {
-            ensure_non_empty_file(output)?;
-            return Ok(());
-        }
-    }
-
-    Err(anyhow!(linux_missing_snipper_message()))
-}
-
-#[cfg(target_os = "macos")]
-fn capture_region_to_file(output: &Path) -> Result<()> {
-    let status = Command::new("screencapture")
-        .args(["-i", "-x"])
-        .arg(output)
-        .status()
-        .context("failed to launch macOS snipper")?;
-
-    if !status.success() {
-        return Err(anyhow!("macOS snipper exited with status {status}"));
-    }
-
-    ensure_non_empty_file(output)?;
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn capture_region_to_file(output: &Path) -> Result<()> {
-    let status = Command::new("cmd")
-        .args(["/C", "start", "", "ms-screenclip:"])
-        .status()
-        .context("failed to launch Windows snipper")?;
-
-    if !status.success() {
-        return Err(anyhow!("Windows snipper exited with status {status}"));
-    }
-
-    wait_for_clipboard_image(output, Duration::from_secs(30))
-}
-
-#[cfg(target_os = "windows")]
-fn wait_for_clipboard_image(output: &Path, timeout: Duration) -> Result<()> {
-    let mut clipboard = Clipboard::new().context("unable to access clipboard")?;
-    let start = Instant::now();
-
-    while start.elapsed() < timeout {
-        if let Ok(image) = clipboard.get_image() {
-            let width = image.width as u32;
-            let height = image.height as u32;
-            let bytes = image.bytes.into_owned();
-
-            let rgba = RgbaImage::from_raw(width, height, bytes)
-                .ok_or_else(|| anyhow!("clipboard image could not be decoded"))?;
-            rgba.save(output)
-                .context("failed to persist clipboard image")?;
-
-            ensure_non_empty_file(output)?;
-            return Ok(());
-        }
-
-        thread::sleep(Duration::from_millis(120));
-    }
-
-    Err(anyhow!(
-        "timed out waiting for snip image in clipboard. Try snipping again"
-    ))
-}
-
-fn ensure_non_empty_file(path: &Path) -> Result<()> {
-    let metadata = fs::metadata(path).with_context(|| format!("missing capture file: {}", path.display()))?;
-    if metadata.len() == 0 {
-        return Err(anyhow!("capture file is empty"));
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn command_exists(cmd: &str) -> bool {
-    which::which(cmd).is_ok()
-}
-
-#[cfg(target_os = "linux")]
-fn run_shell(script: &str) -> Result<()> {
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(script)
-        .status()
-        .with_context(|| format!("failed to execute shell script: {script}"))?;
-
-    if !status.success() {
-        return Err(anyhow!("shell command exited with status {status}"));
-    }
-
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn shell_quote(path: &Path) -> String {
-    let value = path.to_string_lossy();
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
-
-#[cfg(target_os = "linux")]
-fn linux_missing_snipper_message() -> String {
-    let install_hint = if command_exists("apt-get") {
-        "Install one of these:\n  sudo apt-get install -y gnome-screenshot\n  sudo apt-get install -y flameshot\n  sudo apt-get install -y slurp grim"
-    } else if command_exists("pacman") {
-        "Install one of these:\n  sudo pacman -S gnome-screenshot\n  sudo pacman -S flameshot\n  sudo pacman -S slurp grim"
-    } else if command_exists("dnf") {
-        "Install one of these:\n  sudo dnf install gnome-screenshot\n  sudo dnf install flameshot\n  sudo dnf install slurp grim"
+    let shortcut_changed =
+        next.shortcut != current.shortcut || next.shortcut_paused != current.shortcut_paused;
+    let status = if shortcut_changed {
+        shortcut::rebind_shortcut(
+            &app,
+            &current.shortcut,
+            current.shortcut_paused,
+            &next.shortcut,
+            next.shortcut_paused,
+        )?
     } else {
-        "Install at least one snipper: gnome-screenshot, flameshot, or slurp+grim"
+        state.shortcut_status_snapshot()
     };
 
-    format!(
-        "no supported snipper found. Checked: slurp+grim, gnome-screenshot, flameshot, scrot, maim, import.\n{}",
-        install_hint
-    )
+    if let Ok(mut guard) = state.settings.write() {
+        *guard = next.clone();
+    }
+    if let Ok(mut hist) = state.history.lock() {
+        if !next.preserve_history {
+            hist.clear();
+        } else {
+            hist.apply_limit(next.history_limit);
+        }
+    }
+    if let Some(path) = settings::default_config_path() {
+        settings::save_settings(&path, &next)?;
+    }
+    if shortcut_changed {
+        tray::update_pause_item_label(&app, next.shortcut_paused);
+    }
+
+    Ok(next.with_shortcut_status(status))
 }
 
-#[cfg(target_os = "linux")]
-fn linux_missing_tesseract_message() -> String {
-    let install_hint = if command_exists("apt-get") {
-        "Install OCR engine:\n  sudo apt-get install -y tesseract-ocr"
-    } else if command_exists("pacman") {
-        "Install OCR engine:\n  sudo pacman -S tesseract"
-    } else if command_exists("dnf") {
-        "Install OCR engine:\n  sudo dnf install tesseract"
-    } else {
-        "Install tesseract and ensure it is available in PATH"
-    };
+#[tauri::command]
+fn set_shortcut_paused(app: AppHandle, paused: bool) -> SnapResult<ShortcutStatus> {
+    shortcut::set_paused(&app, paused)
+}
 
-    format!("tesseract was not found in PATH.\n{}", install_hint)
+#[tauri::command]
+fn check_environment(state: State<'_, AppState>) -> EnvironmentReport {
+    let active_lang = state.settings_snapshot().lang;
+    let status = state.shortcut_status_snapshot();
+    pipeline::build_environment_report(&active_lang, status)
+}
+
+#[tauri::command]
+fn list_ocr_languages() -> SnapResult<Vec<String>> {
+    TesseractEngine::new().list_languages()
+}
+
+#[tauri::command]
+fn get_history(state: State<'_, AppState>) -> Vec<HistoryItem> {
+    state.history.lock().map(|h| h.list()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn delete_history_item(state: State<'_, AppState>, id: String) {
+    if let Ok(mut h) = state.history.lock() {
+        h.delete(&id);
+    }
+}
+
+#[tauri::command]
+fn clear_history(state: State<'_, AppState>) {
+    if let Ok(mut h) = state.history.lock() {
+        h.clear();
+    }
+}
+
+#[tauri::command]
+fn open_permission_settings() -> SnapResult<()> {
+    capture::open_permission_settings()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let start_hidden = cli::should_start_hidden();
+    let initial_settings = settings::load_settings(settings::default_config_path().as_deref());
+    let wayland_caveat = shortcut::is_wayland_session();
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main_window(app);
+        }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![capture_screen_text, default_shortcut])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .manage(AppState::new(initial_settings, wayland_caveat))
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let state = app.state::<AppState>();
+                if !state.is_quitting.load(Ordering::SeqCst)
+                    && state.settings_snapshot().close_to_tray
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .setup(move |app| {
+            let handle = app.handle();
+            if let Err(err) = tray::setup_tray(handle) {
+                log::warn!("Tray icon setup failed: {err}");
+            }
+            let _ = shortcut::register_initial_shortcut(handle);
+
+            if start_hidden {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            capture_and_ocr,
+            capture_screen_text,
+            cancel_capture,
+            reformat_last_ocr,
+            copy_text,
+            default_shortcut,
+            get_settings,
+            update_settings,
+            set_shortcut_paused,
+            check_environment,
+            list_ocr_languages,
+            get_history,
+            delete_history_item,
+            clear_history,
+            open_permission_settings,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { api, .. } = event {
+            let state = app_handle.state::<AppState>();
+            if !state.is_quitting.load(Ordering::SeqCst) && state.settings_snapshot().close_to_tray
+            {
+                api.prevent_exit();
+            }
+        }
+    });
 }
