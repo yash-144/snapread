@@ -423,7 +423,7 @@ pub fn parse_tsv_words(tsv: &str, image: &PreprocessedImage) -> (Vec<OcrWord>, O
         });
     }
 
-    let mean_conf = (conf_count > 0).then(|| (conf_sum / conf_count as f64) as f32);
+    let mean_conf = (conf_count > 0).then_some((conf_sum / conf_count as f64) as f32);
     (words, mean_conf)
 }
 

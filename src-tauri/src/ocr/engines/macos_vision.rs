@@ -163,7 +163,7 @@ impl MacOsVisionEngine {
             .map(|w| w.text.split_whitespace().count())
             .sum();
         let raw_text = reconstruct_raw_text(&lines);
-        let mean_confidence = (conf_count > 0).then(|| (conf_sum / conf_count as f64) as f32);
+        let mean_confidence = (conf_count > 0).then_some((conf_sum / conf_count as f64) as f32);
 
         Ok(RawOcrOutput {
             engine: "apple-vision".to_string(),
