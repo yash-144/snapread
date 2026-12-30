@@ -1,8 +1,9 @@
 [package]
 name = "snapread"
-version = "0.1.0"
-description = "SnapRead is a fast snip-to-text desktop OCR utility"
-authors = ["you"]
+version = "0.2.0"
+description = "Local, cross-platform structured snip-to-text OCR utility for developers"
+authors = ["Yash"]
+license = "MIT"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -18,13 +19,27 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-anyhow = "1"
 arboard = "3"
-image = "0.25"
-tauri = { version = "2", features = [] }
-tauri-plugin-global-shortcut = "2"
-tauri-plugin-opener = "2"
+dirs = "6"
+image = { version = "0.25", default-features = false, features = ["png"] }
+log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+tempfile = "3"
+thiserror = "2"
 which = "8"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3", features = ["wayland-data-control"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-graphics = { version = "0.3", features = ["CGImage"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSRange", "NSString", "NSURL"] }
+objc2-vision = { version = "0.3", features = ["VNRequest", "VNRequestHandler", "VNObservation", "VNRecognizeTextRequest", "VNTypes"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
