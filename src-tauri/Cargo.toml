@@ -41,5 +41,16 @@ objc2-core-graphics = { version = "0.3", features = ["CGImage"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSRange", "NSString", "NSURL"] }
 objc2-vision = { version = "0.3", features = ["VNRequest", "VNRequestHandler", "VNObservation", "VNRecognizeTextRequest", "VNTypes"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.61", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "Win32_System_WinRT",
+] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

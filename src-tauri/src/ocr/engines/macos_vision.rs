@@ -252,50 +252,7 @@ fn group_vision_observations(mut items: Vec<VisionSpan>) -> Vec<OcrLine> {
         .collect()
 }
 
-/// Maps SnapRead / Tesseract ISO-639-3 tags (`eng+deu`) into Apple Vision BCP-47 tags.
-/// Leaves empty on invalid/unknown tokens so `automaticallyDetectsLanguage` handles them gracefully.
-pub fn map_iso639_to_bcp47(lang: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for code in lang.split('+').map(str::trim).filter(|s| !s.is_empty()) {
-        let mapped = match code {
-            "eng" => "en-US",
-            "deu" => "de-DE",
-            "fra" => "fr-FR",
-            "spa" => "es-ES",
-            "ita" => "it-IT",
-            "por" => "pt-BR",
-            "nld" => "nl-NL",
-            "pol" => "pl-PL",
-            "rus" => "ru-RU",
-            "ukr" => "uk-UA",
-            "jpn" => "ja-JP",
-            "kor" => "ko-KR",
-            "chi_sim" => "zh-Hans",
-            "chi_tra" => "zh-Hant",
-            "ara" => "ar-SA",
-            "hin" => "hi-IN",
-            "tur" => "tr-TR",
-            "vie" => "vi-VN",
-            "tha" => "th-TH",
-            "swe" => "sv-SE",
-            "nor" => "nb-NO",
-            "dan" => "da-DK",
-            "fin" => "fi-FI",
-            "ces" => "cs-CZ",
-            "ron" => "ro-RO",
-            "ell" => "el-GR",
-            "heb" => "he-IL",
-            "ind" => "id-ID",
-            "cat" => "ca-ES",
-            other if other.contains('-') => other,
-            _ => continue,
-        };
-        if !out.iter().any(|existing| existing == mapped) {
-            out.push(mapped.to_string());
-        }
-    }
-    out
-}
+pub use crate::ocr::lang::map_iso639_to_bcp47;
 
 // Keep unused imports silent if trait check optimizes them away.
 #[allow(dead_code)]

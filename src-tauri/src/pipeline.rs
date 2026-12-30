@@ -274,6 +274,40 @@ pub fn run_ocr_on_path(
         }
     }
 
+    #[cfg(target_os = "windows")]
+    {
+        use crate::ocr::engines::windows_ocr::WindowsOcrEngine;
+        use crate::ocr::preprocess::load_image_safe;
+
+        if let Ok(decoded_image) = load_image_safe(path) {
+            let win_ocr = WindowsOcrEngine::new();
+            match win_ocr.recognize_file(path, &decoded_image, lang, cancel) {
+                Ok(raw) => {
+                    let text = format_ocr(&raw, mode);
+                    if !text.trim().is_empty() {
+                        let timestamp_ms = now_millis();
+                        let duration_ms = start.elapsed().as_millis() as u64;
+                        let id = next_result_id(timestamp_ms);
+                        let thumbnail_data_url = make_thumbnail_data_url(&decoded_image, 160);
+                        let snapshot = OcrSnapshot {
+                            id,
+                            raw,
+                            duration_ms,
+                            timestamp_ms,
+                            thumbnail_data_url,
+                        };
+                        let result = snapshot.render(mode, false);
+                        return Ok((snapshot, result));
+                    }
+                }
+                Err(err) if err.kind == ErrorKind::Cancelled => return Err(err),
+                Err(_) => {
+                    // Fall through to Tesseract baseline if Windows OCR lacks the pack or fails.
+                }
+            }
+        }
+    }
+
     let (preprocessed, decoded_image) = preprocess_file(path)?;
     if preprocessed.is_blank {
         return Err(SnapReadError::empty_ocr_result());
@@ -358,10 +392,12 @@ pub fn build_environment_report(
     let desktop_env = capture::desktop_env();
 
     #[cfg(target_os = "macos")]
-    let vision_langs = crate::ocr::engines::macos_vision::MacOsVisionEngine::supported_languages();
-    #[cfg(not(target_os = "macos"))]
-    let vision_langs: Vec<String> = Vec::new();
-    let has_native_ocr = !vision_langs.is_empty();
+    let native_langs = crate::ocr::engines::macos_vision::MacOsVisionEngine::supported_languages();
+    #[cfg(target_os = "windows")]
+    let native_langs = crate::ocr::engines::windows_ocr::WindowsOcrEngine::available_languages();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let native_langs: Vec<String> = Vec::new();
+    let has_native_ocr = !native_langs.is_empty();
 
     let mut issues = Vec::new();
 

@@ -65,6 +65,51 @@ pub fn resolve_lang_from_env() -> (String, Option<String>) {
     ("eng".to_string(), None)
 }
 
+/// Maps SnapRead / Tesseract ISO-639-3 tags (`eng+deu`) into BCP-47 tags (`en-US`, `de-DE`)
+/// used by native OS engines (macOS Vision and Windows.Media.Ocr).
+pub fn map_iso639_to_bcp47(lang: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for code in lang.split('+').map(str::trim).filter(|s| !s.is_empty()) {
+        let mapped = match code {
+            "eng" => "en-US",
+            "deu" => "de-DE",
+            "fra" => "fr-FR",
+            "spa" => "es-ES",
+            "ita" => "it-IT",
+            "por" => "pt-BR",
+            "nld" => "nl-NL",
+            "pol" => "pl-PL",
+            "rus" => "ru-RU",
+            "ukr" => "uk-UA",
+            "jpn" => "ja-JP",
+            "kor" => "ko-KR",
+            "chi_sim" => "zh-Hans",
+            "chi_tra" => "zh-Hant",
+            "ara" => "ar-SA",
+            "hin" => "hi-IN",
+            "tur" => "tr-TR",
+            "vie" => "vi-VN",
+            "tha" => "th-TH",
+            "swe" => "sv-SE",
+            "nor" => "nb-NO",
+            "dan" => "da-DK",
+            "fin" => "fi-FI",
+            "ces" => "cs-CZ",
+            "ron" => "ro-RO",
+            "ell" => "el-GR",
+            "heb" => "he-IL",
+            "ind" => "id-ID",
+            "cat" => "ca-ES",
+            other if other.contains('-') => other,
+            _ => continue,
+        };
+        if !out.iter().any(|existing| existing == mapped) {
+            out.push(mapped.to_string());
+        }
+    }
+    out
+}
+
 /// Verifies every `+`-separated language pack in `spec` is present in `installed`.
 pub fn missing_languages(spec: &str, installed: &[String]) -> Vec<String> {
     spec.split('+')
